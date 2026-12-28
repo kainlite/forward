@@ -1,9 +1,7 @@
-
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  creationTimestamp: null
   name: manager-role
 rules:
 - apiGroups:
@@ -15,50 +13,26 @@ rules:
   - delete
   - get
   - list
-  - patch
-  - update
   - watch
 - apiGroups:
-  - forward.techsquad.rocks
+  - forward.redbeard.team
   resources:
-  - maps
+  - mapports
   verbs:
-  - create
-  - delete
   - get
   - list
-  - patch
-  - update
   - watch
 - apiGroups:
-  - forward.techsquad.rocks
+  - forward.redbeard.team
   resources:
-  - pods/status
+  - mapports/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - forward.redbeard.team
+  resources:
+  - mapports/status
   verbs:
   - get
   - patch
   - update
-- apiGroups:
-  - map.forward.techsquad.rocks
-  resources:
-  - pods
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - maps.forward.techsquad.rocks
-  resources:
-  - pods
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch

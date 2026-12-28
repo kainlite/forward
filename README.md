@@ -1,85 +1,97 @@
-### Forward Operator
+# forward
 
-[![pipeline status](https://gitlab.com/kainlite/forward/badges/master/pipeline.svg)](https://gitlab.com/kainlite/forward/commits/master)
-[![coverage report](https://gitlab.com/kainlite/forward/badges/master/coverage.svg)](https://gitlab.com/kainlite/forward/commits/master)
+A small Kubernetes operator that makes private TCP and UDP endpoints reachable through a pod. For each
+`MapPort` resource it runs a [socat](http://www.dest-unreach.org/socat/) pod that listens on a port and
+forwards it to a host that the cluster can reach, such as a database in a private subnet. You then connect
+to the pod, usually with `kubectl port-forward`.
 
-This project aims to ease and do two things, connect to private resources safely and being simple enough like any other kubernetes resource, it relies in socat to do so (maybe at some point it will not), basically it will spin up a pod with socat and some given params to create the connection for you, at this time only the port-fordward method has been written for tcp and udp (udp needs more testing), tested and works. It uses the same port for the Pod that the remote connection uses.
+It is the example project of the blog post
+[Cloud native applications with kubebuilder and kind](https://segfault.pw/blog/cloud_native_applications_with_kubebuilder_and_kind_aka_kubernetes_operators).
+The idea comes from [kubernetes/kubernetes#72597](https://github.com/kubernetes/kubernetes/issues/72597).
 
-There is a blog page describing how to get here, [check it out](https://techsquad.rocks/blog/cloud_native_applications_with_kubebuilder_and_kind_aka_kubernetes_operators/).
+## Usage
 
-Also if you are interested how I got the idea to make this operator check this [github issue](https://github.com/kubernetes/kubernetes/issues/72597).
-
-### Installation
-To install this operator in your cluster you need to do the following:
-```
-make deploy IMG=kainlite/forward:0.0.2
-```
-
-### Why forward
-I think this is probably the easiest way to adopt such a thing, and to put something like this into kubernetes itself sounds hard, and some people could resist, so I'm just trying to have an alternative but native to kubernetes, hence an operator.
-
-### Security
-Of course, this can make secure things insecure by exposing them, so use at your own risk and be aware of what you expose, how, and where...
-
-### Use cases
-Basically this should ease the life of a developer trying to reach a DB in a private subnet, or connect securely to a production endpoint to debug something, you name it, it only fills the gap that port-forward currently has.
-
-## Option one:
-Doing it manually without the controller, naked socat example:
-
-```
-kubectl run --restart=Never --image=alpine/socat TEMP_POD_NAME -- -d -d tcp-listen:PORT,fork,reuseaddr tcp-connect:HOSTNAME:PORT
-kubectl port-forward pod/TEMP_POD_NAME LOCAL_PORT:PORT
-```
-
-Doing it with the operator, example resource:
-```
-apiVersion: forward.techsquad.rocks/v1beta1
-kind: Forward
+```yaml
+apiVersion: forward.redbeard.team/v1alpha1
+kind: MapPort
 metadata:
-  name: mapsample
-  namespace: default
+  name: privatedb
 spec:
   host: 10.244.0.8
-  port: 8000
+  port: 5432
   protocol: tcp
   liveness_probe: true
 ```
 
-Then just do the port-forward:
-```
-kubectl port-forward pod/forward-privatedb-a LOCAL_PORT:PORT
-```
-
-It might be overkill to have a controller to wrap this, but it's the kubernetes way.
-
-### How to get here
-You don't need to do this:
-```
-# Create the project and also an API
-kubebuilder init --domain techsquad.rocks
-kubebuilder create api --group forward --version v1beta1 --kind Map
-# Install the CRD and run the Controller to test
-make install
-make run
-# Build the docker image, push it to the registry and deploy it
-make docker-build docker-push IMG=kainlite/forward:0.0.2
-make deploy IMG=kainlite/forward:0.0.2
-# Uninstall the whole thing from the cluster
-make uninstall
+```sh
+kubectl get mapport privatedb
+kubectl port-forward pod/forward-privatedb-pod 5432:5432
 ```
 
-Manually testing, in one terminal, you will need to create a resource like the one from the example but with the alpine pod ip as host:
-```
-kubectl run -it --rm --restart=Never alpine --image=alpine sh
-nc -l -p 8000
+`kubectl port-forward` only supports TCP. For UDP, connect to the pod IP from inside the cluster.
+
+| Field            | Required | Description                                                               |
+| ---------------- | -------- | ------------------------------------------------------------------------- |
+| `host`           | yes      | DNS name or IPv4 address to forward to. IPv6 addresses are not supported. |
+| `port`           | yes      | Port on the host. The pod listens on the same port.                       |
+| `protocol`       | yes      | `tcp` or `udp`, case-insensitive.                                         |
+| `liveness_probe` | no       | Restart the forwarder when the target stops responding. Default `false`.  |
+
+The pod is named `forward-<name>-pod`, has the label `app: <name>` and is deleted with the `MapPort`.
+Names are limited to 63 characters. Changing the spec replaces the pod, which drops open connections.
+
+`status.phase` follows the pod:
+
+- `PENDING`: the pod does not exist yet or is not ready.
+- `RUNNING`: the forwarder is running. This says nothing about the target unless `liveness_probe` is on.
+- `FAILED`: the pod terminated, for example because it was evicted. Delete the pod to start a new one.
+
+If a `MapPort` stays `PENDING`, check the pod and the operator logs. The operator does not take over an
+existing pod that has the same name.
+
+## Security
+
+Anyone who can reach the pod can reach the target through it, without extra authentication. Anyone who can
+create a `MapPort` can open such a path to any host that the cluster can reach. Limit who can create them
+and add network policies where needed.
+
+The forwarding pods run as a non-root user with no capabilities, a read-only file system and no service
+account token, so they are allowed in namespaces that enforce the `restricted` pod security standard.
+
+## Installation
+
+There is no published image for this version, so build and push your own:
+
+```sh
+make docker-build docker-push IMG=<registry>/forward:<tag>
+make deploy IMG=<registry>/forward:<tag>
 ```
 
-In another terminal:
-```
-kubectl port-forward forward-mapsample-pod 8000:8000
-nc localhost 8000
-```
-Then type something and hit enter, it should show up in the first nc.
+`make deploy` uses the current `kubectl` context. Remove everything with `make undeploy`, which also deletes
+all `MapPort` resources.
 
-<a href="https://www.buymeacoffee.com/NDx5OFh" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/default-green.png" alt="Buy Me A Coffee" style="height: 51px !important;width: 217px !important;" ></a>
+### Moving from the `Map` resource
+
+Earlier versions used `kind: Map` in `forward.techsquad.rocks/v1beta1`. The spec fields are the same, but
+there is no automatic conversion: recreate each resource as a `MapPort`, then remove the old operator.
+
+## Development
+
+You need Go 1.27 and Docker, plus [kind](https://kind.sigs.k8s.io/) for the e2e tests. Other tools are
+downloaded to `bin/`.
+
+```sh
+make test       # unit tests, and integration tests against a local API server
+make test-e2e   # deploys to a temporary kind cluster and forwards real traffic
+make lint
+make help       # all targets
+```
+
+The e2e tests use their own kubeconfig and do not touch your current context. After a failed run, the cluster
+is kept for debugging. Remove it with `make cleanup-test-e2e`.
+
+After changing `api/v1alpha1`, run `make manifests generate`.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).

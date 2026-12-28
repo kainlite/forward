@@ -1,0 +1,99 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: mapports.forward.redbeard.team
+spec:
+  group: forward.redbeard.team
+  names:
+    kind: MapPort
+    listKind: MapPortList
+    plural: mapports
+    singular: mapport
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.protocol
+      name: Protocol
+      type: string
+    - jsonPath: .spec.host
+      name: Host
+      type: string
+    - jsonPath: .spec.port
+      name: Port
+      type: integer
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: MapPort is the Schema for the mapports API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: MapPortSpec defines the desired state of MapPort.
+            properties:
+              host:
+                description: Host is the DNS name or IPv4 address to forward to.
+                maxLength: 253
+                pattern: ^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$
+                type: string
+              liveness_probe:
+                default: false
+                description: LivenessProbe restarts the forwarder when the host and
+                  port stop being reachable.
+                type: boolean
+              port:
+                description: Port to connect to on the host. The forwarding pod listens
+                  on the same port.
+                maximum: 65535
+                minimum: 1
+                type: integer
+              protocol:
+                description: Protocol to forward, tcp or udp (case-insensitive).
+                pattern: ^([tT][cC][pP]|[uU][dD][pP])$
+                type: string
+            required:
+            - host
+            - port
+            - protocol
+            type: object
+          status:
+            description: MapPortStatus defines the observed state of MapPort.
+            properties:
+              phase:
+                description: Phase is one of PENDING, RUNNING or FAILED.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: name must be at most 63 characters
+          rule: self.metadata.name.size() <= 63
+    served: true
+    storage: true
+    subresources:
+      status: {}

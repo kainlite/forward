@@ -1,0 +1,12 @@
+apiVersion: forward.redbeard.team/v1alpha1
+kind: MapPort
+metadata:
+  labels:
+    app.kubernetes.io/name: forward
+    app.kubernetes.io/managed-by: kustomize
+  name: mapport-sample
+spec:
+  host: example.com
+  port: 443
+  protocol: tcp
+  liveness_probe: true
